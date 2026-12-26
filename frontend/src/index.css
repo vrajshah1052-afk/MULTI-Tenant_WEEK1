@@ -1,0 +1,133 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Light theme tokens */
+    --background: 225 28% 97%;
+    --foreground: 226 35% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 226 35% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 226 35% 12%;
+    --primary: 243 75% 59%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 225 20% 92%;
+    --secondary-foreground: 226 35% 18%;
+    --muted: 225 20% 93%;
+    --muted-foreground: 225 14% 40%;
+    --accent: 243 60% 94%;
+    --accent-foreground: 243 75% 45%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 225 18% 85%;
+    --input: 225 18% 85%;
+    --ring: 243 75% 59%;
+    --radius: 0.625rem;
+
+    /* Semantic DAG node hues */
+    --node-start: 152 69% 40%;
+    --node-task: 217 91% 55%;
+    --node-condition: 38 92% 48%;
+    --node-end: 0 76% 56%;
+  }
+
+  .dark {
+    /* Dark-first enterprise canvas tokens */
+    --background: 230 28% 7%;
+    --foreground: 224 25% 94%;
+    --card: 230 24% 10%;
+    --card-foreground: 224 25% 94%;
+    --popover: 230 24% 11%;
+    --popover-foreground: 224 25% 94%;
+    --primary: 245 82% 67%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 230 20% 15%;
+    --secondary-foreground: 224 20% 90%;
+    --muted: 230 20% 14%;
+    --muted-foreground: 224 14% 64%;
+    --accent: 245 38% 18%;
+    --accent-foreground: 245 90% 82%;
+    --destructive: 0 72% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 230 18% 19%;
+    --input: 230 18% 20%;
+    --ring: 245 82% 67%;
+
+    /* Semantic DAG node hues */
+    --node-start: 152 69% 48%;
+    --node-task: 217 91% 64%;
+    --node-condition: 38 92% 56%;
+    --node-end: 0 78% 62%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+.glass-panel {
+  background: hsl(var(--card) / 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.invalid-glow {
+  box-shadow: 0 0 0 2px hsl(var(--destructive)), 0 0 24px hsl(var(--destructive) / 0.45);
+}
+
+.react-flow__controls {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.45);
+}
+
+.react-flow__controls-button {
+  background: hsl(var(--card)) !important;
+  color: hsl(var(--foreground)) !important;
+  border-bottom: 1px solid hsl(var(--border)) !important;
+}
+
+.react-flow__controls-button:hover {
+  background: hsl(var(--accent)) !important;
+}
+
+.react-flow__minimap {
+  background: hsl(var(--card) / 0.9) !important;
+  border: 1px solid hsl(var(--border));
+  border-radius: 10px;
+}
+
+@keyframes fc-edge-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.edge-flow-animated {
+  stroke-dasharray: 6 6;
+  animation: fc-edge-flow 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge-flow-animated {
+    animation: none;
+  }
+  .animate-shake {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,46 @@
+import "dotenv/config";
+import { z } from "zod";
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  HOST: z.string().default("0.0.0.0"),
+  LOG_LEVEL: z
+    .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+    .default("info"),
+  MONGODB_URI: z.string().default("mongodb://localhost:27017"),
+  MONGODB_CONTROL_DB: z.string().default("flowcraft_control"),
+  MONGODB_DEDICATED_POOL_MAX: z.coerce.number().int().min(1).max(200).default(20),
+  MONGODB_DEDICATED_IDLE_MS: z.coerce.number().int().min(1000).default(300_000),
+  MONGODB_DEDICATED_MAX_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
+  REDIS_URL: z.string().default("redis://localhost:6379"),
+  REDIS_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  API_KEY_HMAC_SECRET: z
+    .string()
+    .min(16, "API_KEY_HMAC_SECRET must be at least 16 characters")
+    .default("flowcraft-dev-secret-replace-in-production-0123456789abcdef"),
+  CORS_ORIGINS: z
+    .string()
+    .default("http://localhost:5173,http://localhost:3000")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    ),
+  BASE_DOMAIN: z.string().default("flowcraft.local"),
+  ALLOW_HEADER_TENANT_FALLBACK: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  API_KEY_GRACE_WINDOW_SECONDS: z.coerce.number().int().min(0).default(86_400),
+});
+
+export type AppConfig = z.infer<typeof envSchema>;
+
+export function loadConfig(overrides: Record<string, string | undefined> = {}): AppConfig {
+  return envSchema.parse({ ...process.env, ...overrides });
+}

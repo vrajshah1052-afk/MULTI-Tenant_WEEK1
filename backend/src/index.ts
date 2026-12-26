@@ -1,0 +1,40 @@
+import { loadConfig } from "./config.js";
+import { createLogger } from "./logger.js";
+import { connectDatabase } from "./db/connection.js";
+import { createApp } from "./app.js";
+
+async function main() {
+  const config = loadConfig();
+  const logger = createLogger(config.LOG_LEVEL);
+
+  const db = await connectDatabase(config, logger);
+  const { app, rateLimiter } = createApp({ config, db, logger });
+
+  const server = app.listen(config.PORT, config.HOST, () => {
+    logger.info(
+      { host: config.HOST, port: config.PORT, env: config.NODE_ENV },
+      "Flowcraft API server listening"
+    );
+  });
+
+  const shutdown = async (signal: string) => {
+    logger.info({ signal }, "Graceful shutdown initiated");
+    server.close(async () => {
+      await rateLimiter.close();
+      await db.close();
+      process.exit(0);
+    });
+    setTimeout(() => {
+      logger.error("Forced exit after shutdown timeout");
+      process.exit(1);
+    }, 10_000).unref();
+  };
+
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+}
+
+main().catch((err) => {
+  console.error("Failed to start Flowcraft API:", err);
+  process.exit(1);
+});

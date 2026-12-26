@@ -1,0 +1,82 @@
+services:
+  mongo:
+    image: mongo:7.0
+    container_name: flowcraft-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: flowcraft-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: flowcraft-api
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      HOST: 0.0.0.0
+      LOG_LEVEL: info
+      MONGODB_URI: mongodb://mongo:27017
+      MONGODB_CONTROL_DB: flowcraft_control
+      MONGODB_DEDICATED_POOL_MAX: 20
+      MONGODB_DEDICATED_IDLE_MS: 300000
+      MONGODB_DEDICATED_MAX_POOL_SIZE: 10
+      REDIS_URL: redis://redis:6379
+      REDIS_ENABLED: "true"
+      API_KEY_HMAC_SECRET: ${API_KEY_HMAC_SECRET:-flowcraft-dev-secret-replace-in-production-0123456789abcdef}
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      BASE_DOMAIN: flowcraft.local
+      ALLOW_HEADER_TENANT_FALLBACK: "true"
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: http://localhost:4000/api/v1
+    container_name: flowcraft-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+
+volumes:
+  mongo_data:
+  redis_data:

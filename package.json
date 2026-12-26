@@ -1,0 +1,36 @@
+{
+  "name": "flowcraft",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-Tenant Distributed Workflow & Saga Orchestration Engine — Week 1 Foundation",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "build": "npm run build -w @flowcraft/shared && npm run build -w @flowcraft/backend && npm run build -w @flowcraft/frontend",
+    "build:shared": "npm run build -w @flowcraft/shared",
+    "dev:backend": "npm run dev -w @flowcraft/backend",
+    "dev:frontend": "npm run dev -w @flowcraft/frontend",
+    "typecheck": "npm run build -w @flowcraft/shared && npm run typecheck -w @flowcraft/backend && npm run typecheck -w @flowcraft/frontend",
+    "lint": "eslint . --max-warnings=0",
+    "test": "npm run build -w @flowcraft/shared && npm run test -w @flowcraft/backend && npm run test -w @flowcraft/frontend",
+    "test:backend": "npm run test -w @flowcraft/backend",
+    "test:frontend": "npm run test -w @flowcraft/frontend",
+    "seed": "npm run seed -w @flowcraft/backend"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "eslint": "^9.18.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "eslint-plugin-react-refresh": "^0.4.18",
+    "globals": "^15.14.0",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
