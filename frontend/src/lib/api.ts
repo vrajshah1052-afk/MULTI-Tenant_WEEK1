@@ -3,17 +3,30 @@ import type {
   ApiKeyCreateResponse,
   ApiKeyDTO,
   ApiKeyScope,
+  AttackProbeReportDTO,
   AuditLogDTO,
+  BenchmarkReportDTO,
+  ChaosPreset,
   DashboardStatsDTO,
+  DuelSummaryDTO,
+  ExecutionGraph,
   IsolationMode,
   LeakTestReport,
+  PartnerChaosConfig,
   PlanTier,
+  RunEventDTO,
+  RunStatus,
   SagaCompensationPolicy,
+  StepRunDTO,
+  StorageProofDTO,
   TenantDTO,
   TenantStatus,
+  TriggerEventDTO,
   ValidationResult,
   WorkflowDTO,
   WorkflowGraphInput,
+  WorkflowRunDTO,
+  WorkflowTriggerDef,
   WorkflowVersionDTO,
 } from "@flowcraft/shared";
 import { useAppStore } from "@/stores/appStore";
@@ -191,6 +204,19 @@ export const api = {
       request<{ stats: DashboardStatsDTO }>("/dashboard").then(
         (r) => r.data.stats
       ),
+    getOverview: () =>
+      request<{
+        stats: DashboardStatsDTO;
+        runStats: {
+          totalRuns: number;
+          runsToday: number;
+          successRate: number;
+          compensations: number;
+          avgDurationMs: number;
+          byStatus: Record<string, number>;
+          recentFailures: WorkflowRunDTO[];
+        };
+      }>("/dashboard").then((r) => r.data),
   },
 
   workflows: {
@@ -251,6 +277,182 @@ export const api = {
         `/workflows/${id}/versions/${versionNumber}/restore`,
         { method: "POST" }
       ).then((r) => r.data.workflow),
+    getTriggers: (id: string) =>
+      request<{ triggers: WorkflowTriggerDef[] }>(`/workflows/${id}/triggers`).then(
+        (r) => r.data.triggers
+      ),
+    updateTriggers: (id: string, triggers: WorkflowTriggerDef[]) =>
+      request<{ workflow: WorkflowDTO; triggers: WorkflowTriggerDef[] }>(
+        `/workflows/${id}/triggers`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ triggers }),
+        }
+      ).then((r) => r.data),
+  },
+
+  runs: {
+    list: (params?: {
+      status?: RunStatus | "";
+      workflowId?: string;
+      triggerType?: string;
+      search?: string;
+      limit?: number;
+      offset?: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.status) qs.set("status", params.status);
+      if (params?.workflowId) qs.set("workflowId", params.workflowId);
+      if (params?.triggerType) qs.set("triggerType", params.triggerType);
+      if (params?.search) qs.set("search", params.search);
+      if (params?.limit) qs.set("limit", String(params.limit));
+      if (params?.offset) qs.set("offset", String(params.offset));
+      const q = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ runs: WorkflowRunDTO[]; total: number }>(`/runs${q}`).then(
+        (r) => r.data
+      );
+    },
+    get: (id: string) =>
+      request<{
+        run: WorkflowRunDTO;
+        steps: StepRunDTO[];
+        events: RunEventDTO[];
+        executionGraph: ExecutionGraph | null;
+      }>(`/runs/${id}`).then((r) => r.data),
+    create: (body: {
+      workflowId: string;
+      versionNumber?: number;
+      input: Record<string, unknown>;
+      idempotencyKey?: string;
+    }) =>
+      request<{ run: WorkflowRunDTO; deduplicated: boolean }>("/runs", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }).then((r) => r.data),
+    cancel: (id: string, reason?: string, compensate = true) =>
+      request<{ run: WorkflowRunDTO }>(`/runs/${id}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ reason, compensate }),
+      }).then((r) => r.data.run),
+  },
+
+  events: {
+    list: (limit = 30) =>
+      request<{ events: TriggerEventDTO[] }>(`/events?limit=${limit}`).then(
+        (r) => r.data.events
+      ),
+    ingest: (body: {
+      type: string;
+      payload: Record<string, unknown>;
+      source: string;
+      dedupeKey: string;
+    }) =>
+      request<{
+        event: TriggerEventDTO;
+        deduplicated: boolean;
+        changeStreamMode: string;
+        dispatchedRunIds: string[];
+      }>("/events", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }).then((r) => r.data),
+  },
+
+  metrics: {
+    get: () =>
+      request<{
+        counters: Record<string, number>;
+        latency: {
+          eventToPending: { count: number; p50Ms: number; p95Ms: number; avgMs: number };
+          pendingToRunning: { count: number; p50Ms: number; p95Ms: number; avgMs: number };
+          totalRunDuration: { count: number; p50Ms: number; p95Ms: number; avgMs: number };
+          queryByMode: {
+            discriminator: { count: number; p50Ms: number; p95Ms: number; avgMs: number };
+            dedicatedDb: { count: number; p50Ms: number; p95Ms: number; avgMs: number };
+          };
+        };
+        changeStreams: {
+          active: boolean;
+          watcherId: string | null;
+          recentEvents: Array<{
+            nsDb: string;
+            collection: string;
+            tenantId: string;
+            eventType?: string;
+            timestamp: string;
+          }>;
+        };
+        sse: { activeSubscriptions: number };
+      }>("/metrics", { skipTenant: true }).then((r) => r.data),
+  },
+
+  chaos: {
+    get: (tenantId?: string) => {
+      const qs = tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : "";
+      return request<{ chaos: PartnerChaosConfig }>(`/mock-partners/chaos${qs}`, {
+        skipTenant: true,
+      }).then((r) => r.data.chaos);
+    },
+    update: (body: Partial<PartnerChaosConfig> & { tenantId?: string; preset?: ChaosPreset }) =>
+      request<{ chaos: PartnerChaosConfig }>("/mock-partners/chaos", {
+        method: "POST",
+        body: JSON.stringify(body),
+        skipTenant: true,
+      }).then((r) => r.data.chaos),
+    reset: (tenantId: string) =>
+      request<{ chaos: PartnerChaosConfig }>("/mock-partners/chaos/reset", {
+        method: "POST",
+        body: JSON.stringify({ tenantId }),
+        skipTenant: true,
+      }).then((r) => r.data.chaos),
+  },
+
+  showcase: {
+    startDuel: (body: { preset: ChaosPreset; payload?: Record<string, unknown> }) =>
+      request<{
+        duelId: string;
+        preset: ChaosPreset;
+        runIds: { shared: string; dedicated: string };
+        graphHashes: { shared: string; dedicated: string };
+      }>("/showcase/duels", {
+        method: "POST",
+        body: JSON.stringify(body),
+        skipTenant: true,
+        headers: {
+          "X-Platform-Admin-Token": useAppStore.getState().platformAdminToken,
+        },
+      }).then((r) => r.data),
+    getDuel: (id: string) =>
+      request<DuelSummaryDTO>(`/showcase/duels/${id}`, {
+        skipTenant: true,
+        headers: {
+          "X-Platform-Admin-Token": useAppStore.getState().platformAdminToken,
+        },
+      }).then((r) => r.data),
+    getStorageProof: (id: string) =>
+      request<StorageProofDTO>(`/showcase/duels/${id}/storage-proof`, {
+        skipTenant: true,
+        headers: {
+          "X-Platform-Admin-Token": useAppStore.getState().platformAdminToken,
+        },
+      }).then((r) => r.data),
+    runAttackProbe: (id: string) =>
+      request<AttackProbeReportDTO>(`/showcase/duels/${id}/attack-probe`, {
+        method: "POST",
+        skipTenant: true,
+        headers: {
+          "X-Platform-Admin-Token": useAppStore.getState().platformAdminToken,
+        },
+      }).then((r) => r.data),
+    runBenchmarks: (iterations: number, preset: ChaosPreset = "happy_path") =>
+      request<BenchmarkReportDTO>("/showcase/benchmarks", {
+        method: "POST",
+        body: JSON.stringify({ iterations, preset }),
+        skipTenant: true,
+        headers: {
+          "X-Platform-Admin-Token": useAppStore.getState().platformAdminToken,
+        },
+      }).then((r) => r.data),
   },
 
   apiKeys: {

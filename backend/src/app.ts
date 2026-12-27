@@ -13,11 +13,23 @@ import { TenantRepository } from "./repositories/tenantRepo.js";
 import { ApiKeyRepository } from "./repositories/apiKeyRepo.js";
 import { WorkflowRepository } from "./repositories/workflowRepo.js";
 import { AuditRepository } from "./repositories/auditRepo.js";
+import { RunRepository } from "./repositories/runRepo.js";
 import { RateLimiterService } from "./security/rateLimiter.js";
+import { StateMachineEngine } from "./engine/stateMachine.js";
+import { EngineMetrics } from "./engine/metrics.js";
+import { SseRunStreamHub } from "./engine/sseHub.js";
+import { WorkflowExecutor } from "./engine/executor.js";
+import { WorkflowWorker } from "./engine/worker.js";
+import { ChangeStreamManager } from "./engine/changeStreamManager.js";
 import { createHealthRouter } from "./routes/health.js";
 import { createTenantsRouter } from "./routes/tenants.js";
 import { createApiKeysRouter } from "./routes/apiKeys.js";
 import { createWorkflowsRouter } from "./routes/workflows.js";
+import { createRunsRouter } from "./routes/runs.js";
+import { createEventsRouter } from "./routes/events.js";
+import { createMetricsRouter } from "./routes/metrics.js";
+import { createChaosRouter } from "./routes/chaos.js";
+import { createShowcaseRouter } from "./routes/showcase.js";
 import { createPlaygroundRouter } from "./routes/playground.js";
 import { createAuditRouter } from "./routes/audit.js";
 import { createDashboardRouter } from "./routes/dashboard.js";
@@ -28,7 +40,15 @@ export interface AppBundle {
   apiKeyRepo: ApiKeyRepository;
   workflowRepo: WorkflowRepository;
   auditRepo: AuditRepository;
+  runRepo: RunRepository;
+  stateMachine: StateMachineEngine;
+  metrics: EngineMetrics;
+  sseHub: SseRunStreamHub;
+  executor: WorkflowExecutor;
+  worker: WorkflowWorker;
+  changeStreamManager: ChangeStreamManager;
   rateLimiter: RateLimiterService;
+  setChangeStreamsActive: (active: boolean) => void;
 }
 
 export function createApp(deps: {
@@ -47,6 +67,50 @@ export function createApp(deps: {
   );
   const workflowRepo = new WorkflowRepository(db.strategies);
   const auditRepo = new AuditRepository(db.strategies);
+  const metrics = new EngineMetrics();
+  const stateMachine = new StateMachineEngine(db.strategies, db.supportsTransactions);
+  const runRepo = new RunRepository(db.strategies, stateMachine, metrics);
+  const sseHub = new SseRunStreamHub();
+
+  let streamsActive = false;
+
+  const executor = new WorkflowExecutor({
+    config,
+    logger,
+    workflowRepo,
+    runRepo,
+    auditRepo,
+    stateMachine,
+    metrics,
+    onEventPublished: (tenantId, runId, ev) => {
+      // Publish directly for instant updates even when change streams are disabled
+      if (!streamsActive) {
+        sseHub.publish(tenantId, runId, ev as never);
+      }
+    },
+  });
+
+  const worker = new WorkflowWorker({
+    tenantRepo,
+    runRepo,
+    executor,
+    logger,
+    pollIntervalMs: config.WORKER_POLL_INTERVAL_MS,
+    leaseMs: config.WORKER_LEASE_MS,
+    heartbeatMs: config.WORKER_HEARTBEAT_MS,
+  });
+
+  const changeStreamManager = new ChangeStreamManager({
+    db,
+    tenantRepo,
+    workflowRepo,
+    runRepo,
+    sseHub,
+    metrics,
+    logger,
+    onWorkerWake: () => worker.wake(),
+  });
+
   const rateLimiter =
     deps.rateLimiter ??
     new RateLimiterService({
@@ -91,12 +155,36 @@ export function createApp(deps: {
   // Public / control-plane routes
   api.use("/health", createHealthRouter(db, rateLimiter));
   api.use(
+    "/metrics",
+    createMetricsRouter({
+      metrics,
+      changeStreamManager,
+      sseHub,
+      changeStreamsActive: () => streamsActive,
+    })
+  );
+  api.use(
     "/tenants",
     createTenantsRouter({
       tenantRepo,
       strategies: db.strategies,
       auditRepo,
       rateLimiter,
+    })
+  );
+  api.use("/mock-partners", createChaosRouter(config));
+  api.use(
+    "/showcase",
+    createShowcaseRouter({
+      config,
+      db,
+      tenantRepo,
+      workflowRepo,
+      runRepo,
+      auditRepo,
+      executor,
+      changeStreamManager,
+      onWorkerWake: () => worker.wake(),
     })
   );
 
@@ -109,9 +197,39 @@ export function createApp(deps: {
   });
   const tenantRateLimit = createRateLimitMiddleware(rateLimiter);
 
-  api.use("/dashboard", tenantContext, createDashboardRouter({ workflowRepo, apiKeyRepo, auditRepo }));
+  api.use(
+    "/dashboard",
+    tenantContext,
+    createDashboardRouter({ workflowRepo, apiKeyRepo, auditRepo, runRepo })
+  );
   api.use("/api-keys", tenantContext, tenantRateLimit, createApiKeysRouter({ apiKeyRepo, auditRepo }));
   api.use("/workflows", tenantContext, tenantRateLimit, createWorkflowsRouter({ workflowRepo, auditRepo }));
+  api.use(
+    "/runs",
+    tenantContext,
+    tenantRateLimit,
+    createRunsRouter({
+      config,
+      workflowRepo,
+      runRepo,
+      auditRepo,
+      stateMachine,
+      executor,
+      sseHub,
+      onWorkerWake: () => worker.wake(),
+    })
+  );
+  api.use(
+    "/events",
+    tenantContext,
+    tenantRateLimit,
+    createEventsRouter({
+      runRepo,
+      auditRepo,
+      changeStreamManager,
+      changeStreamsActive: () => streamsActive,
+    })
+  );
   api.use("/audit-logs", tenantContext, tenantRateLimit, createAuditRouter(auditRepo));
   api.use("/playground", tenantContext, createPlaygroundRouter(rateLimiter));
 
@@ -126,6 +244,16 @@ export function createApp(deps: {
     apiKeyRepo,
     workflowRepo,
     auditRepo,
+    runRepo,
+    stateMachine,
+    metrics,
+    sseHub,
+    executor,
+    worker,
+    changeStreamManager,
     rateLimiter,
+    setChangeStreamsActive: (active: boolean) => {
+      streamsActive = active;
+    },
   };
 }

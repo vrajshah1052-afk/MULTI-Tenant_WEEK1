@@ -9,6 +9,10 @@ export interface PlanRateLimitConfig {
   burstCapacity: number;
   maxWorkflows: number;
   maxApiKeys: number;
+  // Week 2 execution limits
+  maxConcurrentRuns: number;
+  maxPayloadBytes: number;
+  maxStepsPerRun: number;
 }
 
 export const PLAN_RATE_LIMITS: Record<PlanTier, PlanRateLimitConfig> = {
@@ -21,6 +25,9 @@ export const PLAN_RATE_LIMITS: Record<PlanTier, PlanRateLimitConfig> = {
     burstCapacity: 10,
     maxWorkflows: 10,
     maxApiKeys: 5,
+    maxConcurrentRuns: 5,
+    maxPayloadBytes: 64 * 1024,
+    maxStepsPerRun: 25,
   },
   pro: {
     tier: "pro",
@@ -31,6 +38,9 @@ export const PLAN_RATE_LIMITS: Record<PlanTier, PlanRateLimitConfig> = {
     burstCapacity: 40,
     maxWorkflows: 100,
     maxApiKeys: 25,
+    maxConcurrentRuns: 25,
+    maxPayloadBytes: 512 * 1024,
+    maxStepsPerRun: 100,
   },
   enterprise: {
     tier: "enterprise",
@@ -41,6 +51,9 @@ export const PLAN_RATE_LIMITS: Record<PlanTier, PlanRateLimitConfig> = {
     burstCapacity: 150,
     maxWorkflows: 1000,
     maxApiKeys: 100,
+    maxConcurrentRuns: 200,
+    maxPayloadBytes: 2 * 1024 * 1024,
+    maxStepsPerRun: 500,
   },
 };
 

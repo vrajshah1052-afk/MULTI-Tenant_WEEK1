@@ -5,6 +5,12 @@ import { AppShell } from "@/components/layout/AppShell";
 import { LoginPage } from "@/pages/LoginPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { WorkflowEditorPage } from "@/pages/WorkflowEditorPage";
+import { RunsPage } from "@/pages/RunsPage";
+import { RunDetailPage } from "@/pages/RunDetailPage";
+import { TriggersPage } from "@/pages/TriggersPage";
+import { ChaosLabPage } from "@/pages/ChaosLabPage";
+import { StateExplorerPage } from "@/pages/StateExplorerPage";
+import { IsolationDuelPage } from "@/pages/IsolationDuelPage";
 import { TenantsPage } from "@/pages/TenantsPage";
 import { ApiKeysPage } from "@/pages/ApiKeysPage";
 import { PlaygroundPage } from "@/pages/PlaygroundPage";
@@ -56,6 +62,12 @@ export function App() {
             <Route element={<AppShell />}>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/workflows/:id" element={<WorkflowEditorPage />} />
+              <Route path="/runs" element={<RunsPage />} />
+              <Route path="/runs/:id" element={<RunDetailPage />} />
+              <Route path="/triggers" element={<TriggersPage />} />
+              <Route path="/chaos" element={<ChaosLabPage />} />
+              <Route path="/state-machines" element={<StateExplorerPage />} />
+              <Route path="/showcase/duel" element={<IsolationDuelPage />} />
               <Route path="/tenants" element={<TenantsPage />} />
               <Route path="/api-keys" element={<ApiKeysPage />} />
               <Route path="/playground" element={<PlaygroundPage />} />

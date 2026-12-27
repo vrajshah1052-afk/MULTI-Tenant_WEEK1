@@ -2,19 +2,29 @@ import { NavLink, useLocation } from "react-router-dom";
 import {
   Activity,
   Database,
+  Flame,
   Gauge,
   GitBranch,
   KeyRound,
   LayoutDashboard,
   PanelLeftClose,
   PanelLeftOpen,
+  Play,
+  Radio,
   Settings,
+  Swords,
+  Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/appStore";
 
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { to: "/runs", label: "Runs", icon: Play },
+  { to: "/triggers", label: "Triggers", icon: Radio },
+  { to: "/chaos", label: "Chaos Lab", icon: Flame },
+  { to: "/state-machines", label: "State Machines", icon: Workflow },
+  { to: "/showcase/duel", label: "Isolation Duel", icon: Swords },
   { to: "/tenants", label: "Tenants & Isolation", icon: Database },
   { to: "/api-keys", label: "API Keys", icon: KeyRound },
   { to: "/playground", label: "Rate-Limit Lab", icon: Gauge },
@@ -52,7 +62,7 @@ export function Sidebar() {
         </NavLink>
       </div>
 
-      <nav className="flex-1 space-y-1 p-2.5">
+      <nav className="flex-1 space-y-1 overflow-y-auto p-2.5">
         {NAV_ITEMS.map(({ to, label, icon: Icon, exact }) => {
           const isActive = exact
             ? location.pathname === "/"
@@ -80,7 +90,7 @@ export function Sidebar() {
         {!collapsed && (
           <div className="mb-2 flex items-center gap-2 rounded-lg bg-muted/60 px-2.5 py-2 text-[11px] text-muted-foreground">
             <Activity className="h-3.5 w-3.5 text-emerald-500" />
-            <span>Week 1 Foundation</span>
+            <span>Week 2 Engine Live</span>
           </div>
         )}
         <button

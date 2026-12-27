@@ -9,6 +9,7 @@ export interface DatabaseHandle {
   controlDb: Db;
   poolManager: DedicatedDbPoolManager;
   strategies: TenantStrategyRegistry;
+  supportsTransactions: boolean;
   healthCheck: () => Promise<boolean>;
   close: () => Promise<void>;
 }
@@ -24,6 +25,15 @@ export async function connectDatabase(
   await client.connect();
   const controlDb = client.db(config.MONGODB_CONTROL_DB);
 
+  // Detect replica set support (required for Change Streams & multi-doc transactions)
+  let supportsTransactions = false;
+  try {
+    const hello = await controlDb.command({ hello: 1 });
+    supportsTransactions = Boolean(hello.setName);
+  } catch {
+    supportsTransactions = false;
+  }
+
   // Ensure control-plane indexes
   await Promise.all([
     controlDb.collection("tenants").createIndexes([
@@ -35,6 +45,14 @@ export async function connectDatabase(
       { key: { prefix: 1 }, name: "api_key_prefix_idx" },
       { key: { tenantId: 1, status: 1 }, name: "api_key_tenant_status_idx" },
     ]),
+    // Week 2 control-plane collections
+    controlDb.collection("stream_checkpoints").createIndexes([
+      { key: { streamName: 1 }, unique: true, name: "stream_name_uq" },
+    ]),
+    controlDb.collection("duels").createIndexes([
+      { key: { duelId: 1 }, unique: true, name: "duel_id_uq" },
+      { key: { createdAt: -1 }, name: "duel_created_idx" },
+    ]),
   ]);
 
   const poolManager = new DedicatedDbPoolManager({
@@ -45,11 +63,11 @@ export async function connectDatabase(
     logger,
   });
 
-  const strategies = new TenantStrategyRegistry(controlDb, poolManager);
+  const strategies = new TenantStrategyRegistry(controlDb, client, poolManager);
   await strategies.discriminator.ensureIndexes({ id: "control" });
 
   logger.info(
-    { controlDb: config.MONGODB_CONTROL_DB },
+    { controlDb: config.MONGODB_CONTROL_DB, supportsTransactions },
     "Connected to MongoDB and initialized tenant strategies"
   );
 
@@ -58,6 +76,7 @@ export async function connectDatabase(
     controlDb,
     poolManager,
     strategies,
+    supportsTransactions,
     healthCheck: async () => {
       try {
         await controlDb.command({ ping: 1 });

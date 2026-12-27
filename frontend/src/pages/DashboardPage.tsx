@@ -41,11 +41,14 @@ export function DashboardPage() {
     enabled: Boolean(activeTenant),
   });
 
-  const { data: stats } = useQuery({
+  const { data: overview } = useQuery({
     queryKey: ["dashboard", activeTenant?.id],
-    queryFn: api.dashboard.getStats,
+    queryFn: api.dashboard.getOverview,
     enabled: Boolean(activeTenant),
+    refetchInterval: 4000,
   });
+  const stats = overview?.stats;
+  const runStats = overview?.runStats;
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -132,27 +135,27 @@ export function DashboardPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
           {
-            label: "Total Workflows",
-            value: stats?.totalWorkflows ?? 0,
-            sub: `${stats?.publishedWorkflows ?? 0} published`,
+            label: "Runs Today",
+            value: runStats?.runsToday ?? 0,
+            sub: `${runStats?.totalRuns ?? 0} total executions`,
             icon: GitBranch,
           },
           {
-            label: "Valid DAGs",
-            value: stats?.validWorkflows ?? 0,
-            sub: `${stats?.invalidWorkflows ?? 0} with errors`,
+            label: "Success Rate",
+            value: `${runStats?.successRate ?? 100}%`,
+            sub: `Avg duration ${runStats?.avgDurationMs ?? 0}ms`,
             icon: CheckCircle2,
           },
           {
-            label: "Published Versions",
-            value: stats?.totalVersions ?? 0,
-            sub: "Immutable SHA-256 hashes",
+            label: "Compensations",
+            value: runStats?.compensations ?? 0,
+            sub: `${stats?.totalVersions ?? 0} published versions`,
             icon: ShieldCheck,
           },
           {
             label: "Active API Keys",
             value: stats?.activeApiKeys ?? 0,
-            sub: `${stats?.recentAuditCount ?? 0} audit events`,
+            sub: `${stats?.totalWorkflows ?? 0} workflows`,
             icon: KeyRound,
           },
         ].map((item) => (
@@ -258,33 +261,73 @@ export function DashboardPage() {
           )}
         </div>
 
-        {/* Onboarding checklist */}
-        <Card className="glass-panel h-fit">
-          <CardHeader>
-            <CardTitle className="text-sm">Week 1 Readiness</CardTitle>
-            <CardDescription>
-              Verification checklist for your active tenant workspace
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {checklist.map((c) => (
-              <button
-                key={c.label}
-                onClick={c.action}
-                className="flex w-full items-center gap-2.5 rounded-lg border border-border/60 bg-background/50 p-2.5 text-left text-xs transition-colors hover:border-primary/40 hover:bg-accent/50"
-              >
-                {c.done ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-                ) : (
-                  <Circle className="h-4 w-4 shrink-0 text-muted-foreground" />
-                )}
-                <span className={c.done ? "text-foreground" : "text-muted-foreground"}>
-                  {c.label}
-                </span>
-              </button>
-            ))}
-          </CardContent>
-        </Card>
+        {/* Onboarding checklist + Recent Failures */}
+        <div className="space-y-4">
+          <Card className="glass-panel h-fit">
+            <CardHeader>
+              <CardTitle className="text-sm">Run Status Breakdown</CardTitle>
+              <CardDescription>Live execution counts for active tenant</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs">
+              {Object.entries(runStats?.byStatus ?? {}).length === 0 ? (
+                <p className="text-muted-foreground">No runs recorded yet.</p>
+              ) : (
+                Object.entries(runStats?.byStatus ?? {}).map(([st, cnt]) => (
+                  <div key={st} className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] text-muted-foreground">{st}</span>
+                    <Badge variant="outline">{cnt}</Badge>
+                  </div>
+                ))
+              )}
+              {(runStats?.recentFailures ?? []).length > 0 && (
+                <div className="mt-3 space-y-1.5 border-t border-border pt-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Recent Failures / Compensations
+                  </div>
+                  {(runStats?.recentFailures ?? []).slice(0, 4).map((rf) => (
+                    <button
+                      key={rf.id}
+                      onClick={() => navigate(`/runs/${rf.id}`)}
+                      className="flex w-full items-center justify-between rounded-lg border border-border/60 bg-background/60 px-2.5 py-1.5 text-left text-[11px] hover:border-destructive/40"
+                    >
+                      <span className="truncate font-mono text-primary">{rf.id}</span>
+                      <Badge variant="destructive" className="text-[9px]">
+                        {rf.status}
+                      </Badge>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="glass-panel h-fit">
+            <CardHeader>
+              <CardTitle className="text-sm">Week 1 &amp; 2 Readiness</CardTitle>
+              <CardDescription>
+                Verification checklist for your active tenant workspace
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {checklist.map((c) => (
+                <button
+                  key={c.label}
+                  onClick={c.action}
+                  className="flex w-full items-center gap-2.5 rounded-lg border border-border/60 bg-background/50 p-2.5 text-left text-xs transition-colors hover:border-primary/40 hover:bg-accent/50"
+                >
+                  {c.done ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                  ) : (
+                    <Circle className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className={c.done ? "text-foreground" : "text-muted-foreground"}>
+                    {c.label}
+                  </span>
+                </button>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       {/* Create Dialog */}

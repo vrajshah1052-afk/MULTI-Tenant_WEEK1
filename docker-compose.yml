@@ -3,16 +3,25 @@ services:
     image: mongo:7.0
     container_name: flowcraft-mongo
     restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--port", "27017"]
     ports:
       - "27017:27017"
     volumes:
       - mongo_data:/data/db
+      - ./infra/mongo-init.sh:/docker-entrypoint-initdb.d/mongo-init.sh:ro
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 10s
+      test:
+        [
+          "CMD",
+          "mongosh",
+          "--quiet",
+          "--eval",
+          "try { if (rs.status().ok === 1) quit(0); } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}); } quit(rs.status().ok === 1 ? 0 : 1);",
+        ]
+      interval: 5s
       timeout: 5s
-      retries: 5
-      start_period: 15s
+      retries: 15
+      start_period: 10s
 
   redis:
     image: redis:7.2-alpine
@@ -28,6 +37,26 @@ services:
       timeout: 5s
       retries: 5
 
+  mock-partners:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: flowcraft-mock-partners
+    restart: unless-stopped
+    command: ["node", "backend/dist/mockPartnersMain.js"]
+    environment:
+      NODE_ENV: production
+      MOCK_PARTNERS_PORT: 4100
+      MOCK_PARTNERS_HOST: 0.0.0.0
+      OUTBOUND_HMAC_SECRET: ${OUTBOUND_HMAC_SECRET:-flowcraft-outbound-hmac-secret-dev-0123456789abcdef}
+    ports:
+      - "4100:4100"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4100/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   api:
     build:
       context: .
@@ -39,12 +68,14 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      mock-partners:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: 4000
       HOST: 0.0.0.0
       LOG_LEVEL: info
-      MONGODB_URI: mongodb://mongo:27017
+      MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
       MONGODB_CONTROL_DB: flowcraft_control
       MONGODB_DEDICATED_POOL_MAX: 20
       MONGODB_DEDICATED_IDLE_MS: 300000
@@ -52,6 +83,13 @@ services:
       REDIS_URL: redis://redis:6379
       REDIS_ENABLED: "true"
       API_KEY_HMAC_SECRET: ${API_KEY_HMAC_SECRET:-flowcraft-dev-secret-replace-in-production-0123456789abcdef}
+      OUTBOUND_HMAC_SECRET: ${OUTBOUND_HMAC_SECRET:-flowcraft-outbound-hmac-secret-dev-0123456789abcdef}
+      MOCK_PARTNERS_URL: http://mock-partners:4100
+      ALLOW_PRIVATE_HTTP_TARGETS: "true"
+      PLATFORM_DEMO_MODE: ${PLATFORM_DEMO_MODE:-false}
+      PLATFORM_ADMIN_TOKEN: ${PLATFORM_ADMIN_TOKEN:-flowcraft-demo-admin-token-change-me}
+      CHANGE_STREAMS_ENABLED: "true"
+      WORKER_IN_PROCESS: "false"
       CORS_ORIGINS: http://localhost:3000,http://localhost:5173
       BASE_DOMAIN: flowcraft.local
       ALLOW_HEADER_TENANT_FALLBACK: "true"
@@ -62,6 +100,34 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    command: ["node", "backend/dist/workerMain.js"]
+    depends_on:
+      mongo:
+        condition: service_healthy
+      mock-partners:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      MONGODB_CONTROL_DB: flowcraft_control
+      MONGODB_DEDICATED_POOL_MAX: 20
+      MONGODB_DEDICATED_IDLE_MS: 300000
+      MONGODB_DEDICATED_MAX_POOL_SIZE: 10
+      OUTBOUND_HMAC_SECRET: ${OUTBOUND_HMAC_SECRET:-flowcraft-outbound-hmac-secret-dev-0123456789abcdef}
+      MOCK_PARTNERS_URL: http://mock-partners:4100
+      ALLOW_PRIVATE_HTTP_TARGETS: "true"
+      WORKER_POLL_INTERVAL_MS: 1000
+      WORKER_LEASE_MS: 15000
+      WORKER_HEARTBEAT_MS: 4000
+      WORKER_CONCURRENCY: 4
+      CHANGE_STREAMS_ENABLED: "true"
 
   web:
     build:

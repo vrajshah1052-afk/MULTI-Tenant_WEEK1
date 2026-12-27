@@ -1,5 +1,11 @@
 import type { PlanTier } from "./rate-limit.js";
-import type { ExecutionState, SagaCompensationPolicy } from "./execution.js";
+import type {
+  CompensationConfig,
+  ExecutionState,
+  RetryPolicy,
+  SagaCompensationPolicy,
+  WorkflowTriggerDef,
+} from "./execution.js";
 
 export type IsolationMode = "discriminator" | "dedicated-db";
 export type TenantStatus = "active" | "suspended";
@@ -21,7 +27,9 @@ export type ApiKeyScope =
   | "workflows:write"
   | "workflows:publish"
   | "runs:read"
+  | "runs:write"
   | "runs:execute"
+  | "events:write"
   | "keys:manage"
   | "tenant:admin"
   | "audit:read";
@@ -31,7 +39,9 @@ export const ALL_API_KEY_SCOPES: ApiKeyScope[] = [
   "workflows:write",
   "workflows:publish",
   "runs:read",
+  "runs:write",
   "runs:execute",
+  "events:write",
   "keys:manage",
   "tenant:admin",
   "audit:read",
@@ -66,6 +76,7 @@ export interface StartNodeData {
   triggerType: "manual" | "webhook" | "schedule";
   scheduleCron?: string;
   webhookPath?: string;
+  triggers?: WorkflowTriggerDef[];
 }
 
 export interface HttpTaskConfig {
@@ -73,10 +84,12 @@ export interface HttpTaskConfig {
   url: string;
   headers: Record<string, string>;
   bodyTemplate?: string;
+  mode?: "sync" | "async";
+  callbackTimeoutMs?: number;
 }
 
 export interface TransformTaskConfig {
-  language: "javascript" | "jsonata";
+  language: "javascript" | "jsonata" | "json-logic";
   expression: string;
 }
 
@@ -98,7 +111,10 @@ export interface TaskNodeData {
   timeoutMs: number;
   retries: number;
   retryBackoffMs: number;
+  retryPolicy?: RetryPolicy;
   compensateAction?: string;
+  compensation?: CompensationConfig;
+  sideEffect?: boolean;
   config:
     | HttpTaskConfig
     | TransformTaskConfig
@@ -168,7 +184,8 @@ export type ValidationCode =
   | "INVALID_NODE_CONFIG"
   | "UNKNOWN_EDGE_ENDPOINT"
   | "DUPLICATE_EDGE"
-  | "DUPLICATE_NODE_ID";
+  | "DUPLICATE_NODE_ID"
+  | "UNCOMPENSATED_SIDE_EFFECT";
 
 export interface ValidationIssue {
   id: string;
@@ -216,6 +233,8 @@ export interface WorkflowDTO {
   description: string;
   tags: string[];
   status: WorkflowStatus;
+  graphSchemaVersion?: number;
+  triggers?: WorkflowTriggerDef[];
   draft: WorkflowGraphInput;
   validationValid: boolean;
   validationErrorCount: number;
@@ -232,6 +251,8 @@ export interface WorkflowVersionDTO {
   tenantId: string;
   workflowId: string;
   versionNumber: number;
+  graphSchemaVersion?: number;
+  triggers?: WorkflowTriggerDef[];
   notes: string;
   executionGraph: ExecutionGraph;
   hash: string;

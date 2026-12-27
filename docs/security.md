@@ -24,3 +24,10 @@
    - Set `ALLOW_HEADER_TENANT_FALLBACK=false` in production so only API keys or verified subdomains resolve tenant context.
    - Run MongoDB and Redis inside a private VPC with TLS and authentication enabled.
    - Add user authentication (OIDC/JWT) in front of control-plane `/api/v1/tenants` routes before external deployment.
+
+5. **Week 2 Execution & Showcase Hardening**
+   - **SSRF Guard (`ssrfGuard.ts`):** Blocks loopback, RFC1918 private ranges, link-local, multicast, cloud metadata (`169.254.169.254`), and non-HTTP(S) schemes using `ipaddr.js` + DNS resolution. Set `ALLOW_PRIVATE_HTTP_TARGETS=false` in production.
+   - **Outbound HMAC Signing:** Every outbound HTTP call includes `X-Flowcraft-Timestamp`, `X-Flowcraft-Signature: sha256=...`, and `Idempotency-Key`. Sensitive headers (`Authorization`, `X-API-Key`, `X-Flowcraft-Signature`, `Cookie`) are redacted before persistence or UI display.
+   - **Safe Condition & Transform Evaluation:** Zero `eval()` or `new Function()`. Uses `json-logic-js` plus a tiny recursive-descent comparison parser with prototype-chain traversal blocked (`__proto__`, `constructor`, `prototype`). `ScriptRunner` interface is ready for Week 3 `isolated-vm` / Worker Threads.
+   - **Showcase Gating:** `/api/v1/showcase/*` returns **404** unless `PLATFORM_DEMO_MODE=true` (off by default) and **403** unless `X-Platform-Admin-Token` matches `PLATFORM_ADMIN_TOKEN` via `crypto.timingSafeEqual`. Routes operate exclusively on the two seeded demo tenants (`acme-shared`, `globex-dedicated`) through each tenant's own `TenantStrategy`.
+

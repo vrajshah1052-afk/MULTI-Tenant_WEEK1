@@ -495,6 +495,35 @@ export function validateWorkflowGraph(input: WorkflowGraphInput): ValidationResu
     issues.push(...validateNodeConfig(n));
   }
 
+  // 9. Week 2 Saga Advisory: warn on side-effecting HTTP tasks with no compensation action
+  for (const n of uniqueNodes) {
+    if (n.type !== "task") continue;
+    const d = n.data as {
+      label?: string;
+      taskKind?: string;
+      sideEffect?: boolean;
+      compensateAction?: string;
+      compensation?: unknown;
+      config?: { method?: string };
+    };
+    const isMutatingHttp =
+      d.taskKind === "http" &&
+      ["POST", "PUT", "PATCH", "DELETE"].includes(
+        String(d.config?.method ?? "POST").toUpperCase()
+      );
+    const hasCompensation = Boolean(d.compensation) || Boolean(d.compensateAction?.trim());
+    if ((d.sideEffect || isMutatingHttp) && !hasCompensation) {
+      issues.push({
+        id: issueId("UNCOMPENSATED_SIDE_EFFECT", n.id),
+        code: "UNCOMPENSATED_SIDE_EFFECT",
+        severity: "warning",
+        message: `Task "${d.label || n.id}" performs a side effect without a compensation rollback action.`,
+        nodeIds: [n.id],
+        edgeIds: [],
+      });
+    }
+  }
+
   const errors = issues.filter((i) => i.severity === "error");
   const warnings = issues.filter((i) => i.severity === "warning");
   const valid = errors.length === 0;

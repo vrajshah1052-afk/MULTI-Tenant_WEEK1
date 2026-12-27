@@ -3,6 +3,7 @@ import {
   createWorkflowSchema,
   publishWorkflowSchema,
   updateWorkflowSchema,
+  updateWorkflowTriggersSchema,
   validateWorkflowGraph,
   workflowGraphSchema,
 } from "@flowcraft/shared";
@@ -209,7 +210,50 @@ export function createWorkflowsRouter(deps: {
     }
   );
 
-  // Week 2 hook: execution runs stub endpoint
+  router.get(
+    "/:id/triggers",
+    requireScope("workflows:read"),
+    async (req, res, next) => {
+      try {
+        const wf = await deps.workflowRepo.getById(req.tenant!, req.params.id);
+        if (!wf) {
+          throw new AppError(404, "WORKFLOW_NOT_FOUND", "Workflow not found.");
+        }
+        res.json({ triggers: wf.triggers ?? [] });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.put(
+    "/:id/triggers",
+    requireScope("workflows:write"),
+    validateBody(updateWorkflowTriggersSchema),
+    async (req, res, next) => {
+      try {
+        const workflow = await deps.workflowRepo.updateTriggers(
+          req.tenant!,
+          req.params.id,
+          req.body.triggers
+        );
+        await deps.auditRepo.record(req.tenant!, {
+          actor: req.apiKey ? `key:${req.apiKey.prefix}…` : "dashboard-user",
+          actorType: req.apiKey ? "api_key" : "dashboard",
+          action: "workflow.triggers_updated",
+          resourceType: "workflow",
+          resourceId: workflow.id,
+          metadata: { count: req.body.triggers.length },
+          requestId: req.requestId,
+        });
+        res.json({ workflow, triggers: workflow.triggers ?? [] });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Execution runs for a workflow
   router.get(
     "/:id/runs",
     requireScope("runs:read"),
@@ -219,10 +263,7 @@ export function createWorkflowsRouter(deps: {
           req.tenant!,
           req.params.id
         );
-        res.json({
-          runs,
-          note: "Week 2 Saga orchestration engine will populate workflow runs here.",
-        });
+        res.json({ runs });
       } catch (err) {
         next(err);
       }

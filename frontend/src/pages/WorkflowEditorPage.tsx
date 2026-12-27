@@ -26,6 +26,7 @@ import {
   LayoutGrid,
   Loader2,
   Maximize2,
+  Play,
   Redo2,
   Save,
   Undo2,
@@ -69,6 +70,7 @@ const WORKFLOW_EDGE_TYPES = {
 import { InspectorPanel } from "@/components/editor/InspectorPanel";
 import { ValidationPanel } from "@/components/editor/ValidationPanel";
 import { VersionDrawer } from "@/components/editor/VersionDrawer";
+import { RunLauncherModal } from "@/components/runs/RunLauncherModal";
 import { createDefaultNodeData } from "@/components/editor/nodeTemplates";
 import { cn } from "@/lib/utils";
 
@@ -115,6 +117,7 @@ function EditorInner() {
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [runOpen, setRunOpen] = React.useState(false);
   const [saveState, setSaveState] = React.useState<"saved" | "dirty" | "saving" | "error">("saved");
   const [shakeCanvas, setShakeCanvas] = React.useState(false);
   const [clipboard, setClipboard] = React.useState<Node[]>([]);
@@ -685,6 +688,16 @@ function EditorInner() {
             <Save className="h-3.5 w-3.5" />
             Save
           </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!workflow || workflow.latestVersion < 1}
+            onClick={() => setRunOpen(true)}
+            title="Run published version"
+          >
+            <Play className="h-3.5 w-3.5" />
+            Run
+          </Button>
           <Button size="sm" onClick={() => setDrawerOpen(true)}>
             <History className="h-3.5 w-3.5" />
             Versions &amp; Publish
@@ -784,6 +797,11 @@ function EditorInner() {
         publishing={publishMutation.isPending}
         onPublish={(notes) => publishMutation.mutate(notes)}
         onRestore={(ver) => restoreMutation.mutate(ver)}
+      />
+      <RunLauncherModal
+        open={runOpen}
+        onClose={() => setRunOpen(false)}
+        initialWorkflowId={id}
       />
     </div>
   );

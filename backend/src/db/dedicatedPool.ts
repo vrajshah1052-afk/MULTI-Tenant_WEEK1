@@ -110,6 +110,16 @@ export class DedicatedDbPoolManager {
     return db;
   }
 
+  async getClient(tenantId: string): Promise<MongoClient> {
+    await this.getDb(tenantId);
+    const dbName = this.dbNameFor(tenantId);
+    const entry = this.cache.get(dbName);
+    if (!entry) {
+      throw new Error(`Dedicated client pool missing for tenant "${tenantId}".`);
+    }
+    return entry.client;
+  }
+
   private async evictKey(key: string, reason: "lru" | "idle"): Promise<void> {
     const entry = this.cache.get(key);
     if (!entry) return;

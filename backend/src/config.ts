@@ -22,6 +22,14 @@ const envSchema = z.object({
     .string()
     .min(16, "API_KEY_HMAC_SECRET must be at least 16 characters")
     .default("flowcraft-dev-secret-replace-in-production-0123456789abcdef"),
+  OUTBOUND_HMAC_SECRET: z
+    .string()
+    .min(16, "OUTBOUND_HMAC_SECRET must be at least 16 characters")
+    .default("flowcraft-outbound-hmac-secret-dev-0123456789abcdef"),
+  ALLOW_PRIVATE_HTTP_TARGETS: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   CORS_ORIGINS: z
     .string()
     .default("http://localhost:5173,http://localhost:3000")
@@ -37,6 +45,31 @@ const envSchema = z.object({
     .default("true")
     .transform((v) => v === "true"),
   API_KEY_GRACE_WINDOW_SECONDS: z.coerce.number().int().min(0).default(86_400),
+  // Week 2 execution engine & workers
+  WORKER_IN_PROCESS: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  WORKER_POLL_INTERVAL_MS: z.coerce.number().int().min(50).max(60_000).default(500),
+  WORKER_LEASE_MS: z.coerce.number().int().min(1000).max(300_000).default(15_000),
+  WORKER_HEARTBEAT_MS: z.coerce.number().int().min(500).max(60_000).default(4_000),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
+  CHANGE_STREAMS_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  MOCK_PARTNERS_URL: z.string().default("http://localhost:4100"),
+  MOCK_PARTNERS_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
+  MOCK_PARTNERS_HOST: z.string().default("0.0.0.0"),
+  // Week 2 showcase gating (OFF by default)
+  PLATFORM_DEMO_MODE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  PLATFORM_ADMIN_TOKEN: z
+    .string()
+    .min(8)
+    .default("flowcraft-demo-admin-token-change-me"),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

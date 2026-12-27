@@ -291,13 +291,42 @@ export function InspectorPanel({
           </div>
         </div>
         <div className="space-y-1">
-          <Label>Saga Compensation Action (Week 2)</Label>
+          <Label>Saga Compensation Action</Label>
           <Input
             value={d.compensateAction ?? ""}
             onChange={(e) => update({ compensateAction: e.target.value })}
             placeholder="e.g. refundPayment"
             className="font-mono text-xs"
           />
+        </div>
+        <div className="space-y-1">
+          <Label>Compensation Rollback URL (HTTP POST)</Label>
+          <Input
+            value={d.compensation?.url ?? ""}
+            onChange={(e) =>
+              update({
+                compensation: e.target.value.trim()
+                  ? {
+                      method: d.compensation?.method ?? "POST",
+                      url: e.target.value,
+                      bodyTemplate: d.compensation?.bodyTemplate ?? "",
+                    }
+                  : undefined,
+              })
+            }
+            placeholder="http://localhost:4100/payments/refund"
+            className="font-mono text-xs"
+          />
+        </div>
+        <div className="space-y-1">
+          <Label>Execution Mode (HTTP)</Label>
+          <Select
+            value={String(cfg.mode ?? "sync")}
+            onChange={(e) => updateCfg({ mode: e.target.value })}
+          >
+            <option value="sync">Synchronous HTTP</option>
+            <option value="async">Async Wait-for-Callback</option>
+          </Select>
         </div>
       </>
     );

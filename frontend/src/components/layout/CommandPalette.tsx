@@ -5,13 +5,18 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Building2,
   Database,
+  Flame,
   Gauge,
   GitBranch,
   KeyRound,
   LayoutDashboard,
   Moon,
+  Play,
+  Radio,
   Settings,
   Sun,
+  Swords,
+  Workflow,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAppStore } from "@/stores/appStore";
@@ -30,6 +35,16 @@ export function CommandPalette() {
     queryFn: api.workflows.list,
     enabled: Boolean(activeTenant) && open,
   });
+
+  const { data: recentRuns } = useQuery({
+    queryKey: ["runs-palette", activeTenant?.id],
+    queryFn: () => api.runs.list({ limit: 10 }),
+    enabled: Boolean(activeTenant) && open,
+  });
+
+  const latestFailed = recentRuns?.runs.find((r) =>
+    ["FAILED", "COMPENSATED", "COMPENSATION_FAILED"].includes(r.status)
+  );
 
   const { data: tenants = [] } = useQuery({
     queryKey: ["tenants"],
@@ -78,6 +93,11 @@ export function CommandPalette() {
             <Command.Group heading="Navigation" className="px-1 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               {[
                 { label: "Dashboard", icon: LayoutDashboard, to: "/" },
+                { label: "Runs", icon: Play, to: "/runs" },
+                { label: "Open Isolation Duel", icon: Swords, to: "/showcase/duel" },
+                { label: "Triggers & Events", icon: Radio, to: "/triggers" },
+                { label: "Chaos Lab", icon: Flame, to: "/chaos" },
+                { label: "State Machine Explorer", icon: Workflow, to: "/state-machines" },
                 { label: "Tenants & Isolation", icon: Database, to: "/tenants" },
                 { label: "API Keys", icon: KeyRound, to: "/api-keys" },
                 { label: "Rate-Limit Playground", icon: Gauge, to: "/playground" },
@@ -93,6 +113,16 @@ export function CommandPalette() {
                   <span>{item.label}</span>
                 </Command.Item>
               ))}
+              {latestFailed && (
+                <Command.Item
+                  value="Open latest failed run"
+                  onSelect={() => run(() => navigate(`/runs/${latestFailed.id}`))}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium normal-case tracking-normal text-destructive aria-selected:bg-destructive/15"
+                >
+                  <Flame className="h-4 w-4" />
+                  <span>Open latest failed run ({latestFailed.id})</span>
+                </Command.Item>
+              )}
             </Command.Group>
 
             {workflows.length > 0 && (

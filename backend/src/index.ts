@@ -8,11 +8,26 @@ async function main() {
   const logger = createLogger(config.LOG_LEVEL);
 
   const db = await connectDatabase(config, logger);
-  const { app, rateLimiter } = createApp({ config, db, logger });
+  const bundle = createApp({ config, db, logger });
 
-  const server = app.listen(config.PORT, config.HOST, () => {
+  if (config.CHANGE_STREAMS_ENABLED) {
+    const active = await bundle.changeStreamManager.start();
+    bundle.setChangeStreamsActive(active);
+  }
+  if (config.WORKER_IN_PROCESS) {
+    bundle.worker.start();
+  }
+
+  const server = bundle.app.listen(config.PORT, config.HOST, () => {
     logger.info(
-      { host: config.HOST, port: config.PORT, env: config.NODE_ENV },
+      {
+        host: config.HOST,
+        port: config.PORT,
+        env: config.NODE_ENV,
+        demoMode: config.PLATFORM_DEMO_MODE,
+        workerInProcess: config.WORKER_IN_PROCESS,
+        replicaSet: db.supportsTransactions,
+      },
       "Flowcraft API server listening"
     );
   });
@@ -20,7 +35,9 @@ async function main() {
   const shutdown = async (signal: string) => {
     logger.info({ signal }, "Graceful shutdown initiated");
     server.close(async () => {
-      await rateLimiter.close();
+      await bundle.changeStreamManager.stop();
+      await bundle.worker.stop();
+      await bundle.rateLimiter.close();
       await db.close();
       process.exit(0);
     });

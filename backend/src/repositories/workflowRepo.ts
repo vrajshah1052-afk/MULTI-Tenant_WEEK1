@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  GRAPH_SCHEMA_VERSION,
   SagaCompensationPolicy,
   validateWorkflowGraph,
   type ExecutionGraph,
@@ -8,6 +9,7 @@ import {
   type WorkflowGraphInput,
   type WorkflowRunStub,
   type WorkflowStatus,
+  type WorkflowTriggerDef,
   type WorkflowVersionDTO,
 } from "@flowcraft/shared";
 import type { TenantStrategyRegistry } from "../db/tenantStrategy.js";
@@ -21,6 +23,8 @@ interface WorkflowDoc extends TenantScopedDoc {
   description: string;
   tags: string[];
   status: WorkflowStatus;
+  graphSchemaVersion?: number;
+  triggers?: WorkflowTriggerDef[];
   draft: WorkflowGraphInput;
   validationValid: boolean;
   validationErrorCount: number;
@@ -37,6 +41,8 @@ interface WorkflowVersionDoc extends TenantScopedDoc {
   tenantId: string;
   workflowId: string;
   versionNumber: number;
+  graphSchemaVersion?: number;
+  triggers?: WorkflowTriggerDef[];
   notes: string;
   executionGraph: ExecutionGraph;
   hash: string;
@@ -105,6 +111,8 @@ export class WorkflowRepository {
       description: doc.description,
       tags: doc.tags,
       status: doc.status,
+      graphSchemaVersion: doc.graphSchemaVersion ?? GRAPH_SCHEMA_VERSION,
+      triggers: doc.triggers ?? [],
       draft: doc.draft,
       validationValid: doc.validationValid,
       validationErrorCount: doc.validationErrorCount,
@@ -123,6 +131,8 @@ export class WorkflowRepository {
       tenantId: doc.tenantId,
       workflowId: doc.workflowId,
       versionNumber: doc.versionNumber,
+      graphSchemaVersion: doc.graphSchemaVersion ?? GRAPH_SCHEMA_VERSION,
+      triggers: doc.triggers ?? [],
       notes: doc.notes,
       executionGraph: doc.executionGraph,
       hash: doc.hash,
@@ -262,11 +272,17 @@ export class WorkflowRepository {
     const nextVersion = wf.latestVersion + 1;
     const now = new Date().toISOString();
 
+    const startNode = validation.executionGraph.nodes.find((n) => n.type === "start");
+    const nodeTriggers = (startNode?.data as { triggers?: WorkflowTriggerDef[] } | undefined)?.triggers;
+    const effectiveTriggers = nodeTriggers ?? wf.triggers ?? [];
+
     const versionDoc: WorkflowVersionDoc = {
       id: `wfv_${crypto.randomBytes(6).toString("hex")}`,
       tenantId: tenant.id,
       workflowId: wf.id,
       versionNumber: nextVersion,
+      graphSchemaVersion: GRAPH_SCHEMA_VERSION,
+      triggers: effectiveTriggers,
       notes,
       executionGraph: validation.executionGraph,
       hash: validation.executionGraph.hash,
@@ -282,6 +298,8 @@ export class WorkflowRepository {
       {
         $set: {
           status: "published",
+          graphSchemaVersion: GRAPH_SCHEMA_VERSION,
+          triggers: effectiveTriggers,
           validationValid: true,
           validationErrorCount: 0,
           latestVersion: nextVersion,
@@ -297,6 +315,23 @@ export class WorkflowRepository {
       workflow: this.toDTO(updatedWf!),
       version: this.toVersionDTO(versionDoc),
     };
+  }
+
+  async updateTriggers(
+    tenant: TenantDTO,
+    workflowId: string,
+    triggers: WorkflowTriggerDef[]
+  ): Promise<WorkflowDTO> {
+    const col = await this.col(tenant);
+    const updated = await col.findOneAndUpdate(
+      { id: workflowId },
+      { $set: { triggers, updatedAt: new Date().toISOString() } },
+      { returnDocument: "after" }
+    );
+    if (!updated) {
+      throw new AppError(404, "WORKFLOW_NOT_FOUND", `Workflow "${workflowId}" not found.`);
+    }
+    return this.toDTO(updated);
   }
 
   async listVersions(

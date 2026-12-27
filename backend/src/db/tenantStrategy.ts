@@ -1,5 +1,5 @@
 import type { IsolationMode, TenantDTO } from "@flowcraft/shared";
-import type { Db } from "mongodb";
+import type { Db, MongoClient } from "mongodb";
 import { DedicatedDbPoolManager, type DedicatedPoolStats } from "./dedicatedPool.js";
 import { GuardedCollection, type TenantScopedDoc } from "./guardedCollection.js";
 
@@ -7,6 +7,7 @@ export interface TenantStrategy {
   readonly mode: IsolationMode;
   databaseNameFor(tenantId: string): string;
   getDb(tenant: Pick<TenantDTO, "id">): Promise<Db>;
+  getClientForTenant(tenant: Pick<TenantDTO, "id">): Promise<MongoClient>;
   getCollection<T extends TenantScopedDoc>(
     tenant: Pick<TenantDTO, "id">,
     collectionName: string
@@ -34,11 +35,50 @@ async function ensureTenantCollectionIndexes(db: Db): Promise<void> {
       { key: { tenantId: 1, timestamp: -1 }, name: "tenant_audit_ts_idx" },
       { key: { tenantId: 1, action: 1 }, name: "tenant_audit_action_idx" },
     ]),
-    // Week 2 hook: workflow_runs collection prepared with compound indexes
-    db.collection("workflow_runs").createIndexes([
-      { key: { tenantId: 1, workflowId: 1, startedAt: -1 }, name: "tenant_wf_runs_idx" },
-      { key: { tenantId: 1, state: 1 }, name: "tenant_run_state_idx" },
-      { key: { tenantId: 1, runId: 1 }, unique: true, name: "tenant_run_id_uq" },
+    // Week 2: workflow_runs — drop obsolete non-sparse Week 1 stub index if present
+    db.collection("workflow_runs")
+      .dropIndex("tenant_run_id_uq")
+      .catch(() => undefined)
+      .then(() =>
+        db.collection("workflow_runs").createIndexes([
+          { key: { tenantId: 1, id: 1 }, unique: true, sparse: true, name: "tenant_run_id_w2_uq" },
+          { key: { tenantId: 1, status: 1, updatedAt: -1 }, name: "tenant_run_status_idx" },
+          { key: { tenantId: 1, workflowId: 1, createdAt: -1 }, name: "tenant_wf_runs_w2_idx" },
+          {
+            key: { tenantId: 1, workflowId: 1, idempotencyKey: 1 },
+            unique: true,
+            partialFilterExpression: { idempotencyKey: { $type: "string" } },
+            name: "tenant_wf_idem_uq",
+          },
+          {
+            key: { tenantId: 1, workflowId: 1, "trigger.eventId": 1 },
+            unique: true,
+            partialFilterExpression: { "trigger.eventId": { $type: "string" } },
+            name: "tenant_wf_trigger_event_uq",
+          },
+          { key: { status: 1, "lease.expiresAt": 1 }, name: "run_lease_claim_idx" },
+        ])
+      ),
+    // Week 2: step_runs
+    db.collection("step_runs").createIndexes([
+      { key: { tenantId: 1, runId: 1, nodeId: 1 }, unique: true, name: "tenant_run_node_uq" },
+      { key: { tenantId: 1, runId: 1, completionSeq: -1 }, name: "tenant_run_comp_seq_idx" },
+      { key: { tenantId: 1, status: 1, nextAttemptAt: 1 }, name: "tenant_step_retry_idx" },
+    ]),
+    // Week 2: append-only run_events
+    db.collection("run_events").createIndexes([
+      { key: { tenantId: 1, runId: 1, seq: 1 }, unique: true, name: "tenant_run_seq_uq" },
+      { key: { tenantId: 1, runId: 1, timestamp: 1 }, name: "tenant_run_ev_ts_idx" },
+    ]),
+    // Week 2: trigger_events
+    db.collection("trigger_events").createIndexes([
+      { key: { tenantId: 1, type: 1, dedupeKey: 1 }, unique: true, name: "tenant_ev_dedupe_uq" },
+      { key: { tenantId: 1, createdAt: -1 }, name: "tenant_ev_created_idx" },
+    ]),
+    // Week 3 hook stub: dead_letter_queue
+    db.collection("dead_letter_queue").createIndexes([
+      { key: { tenantId: 1, createdAt: -1 }, name: "tenant_dlq_created_idx" },
+      { key: { tenantId: 1, runId: 1 }, name: "tenant_dlq_run_idx" },
     ]),
   ]);
 }
@@ -46,10 +86,12 @@ async function ensureTenantCollectionIndexes(db: Db): Promise<void> {
 export class DiscriminatorStrategy implements TenantStrategy {
   public readonly mode: IsolationMode = "discriminator";
   private readonly sharedDb: Db;
+  private readonly sharedClient: MongoClient;
   private indexesEnsured = false;
 
-  constructor(sharedDb: Db) {
+  constructor(sharedDb: Db, sharedClient: MongoClient) {
     this.sharedDb = sharedDb;
+    this.sharedClient = sharedClient;
   }
 
   databaseNameFor(_tenantId: string): string {
@@ -58,6 +100,10 @@ export class DiscriminatorStrategy implements TenantStrategy {
 
   async getDb(_tenant: Pick<TenantDTO, "id">): Promise<Db> {
     return this.sharedDb;
+  }
+
+  async getClientForTenant(_tenant: Pick<TenantDTO, "id">): Promise<MongoClient> {
+    return this.sharedClient;
   }
 
   async getCollection<T extends TenantScopedDoc>(
@@ -104,6 +150,10 @@ export class DedicatedDbStrategy implements TenantStrategy {
     return this.pool.getDb(tenant.id);
   }
 
+  async getClientForTenant(tenant: Pick<TenantDTO, "id">): Promise<MongoClient> {
+    return this.pool.getClient(tenant.id);
+  }
+
   async getCollection<T extends TenantScopedDoc>(
     tenant: Pick<TenantDTO, "id">,
     collectionName: string
@@ -137,8 +187,8 @@ export class TenantStrategyRegistry {
   public readonly discriminator: DiscriminatorStrategy;
   public readonly dedicatedDb: DedicatedDbStrategy;
 
-  constructor(controlDb: Db, pool: DedicatedDbPoolManager) {
-    this.discriminator = new DiscriminatorStrategy(controlDb);
+  constructor(controlDb: Db, sharedClient: MongoClient, pool: DedicatedDbPoolManager) {
+    this.discriminator = new DiscriminatorStrategy(controlDb, sharedClient);
     this.dedicatedDb = new DedicatedDbStrategy(pool);
   }
 
