@@ -8,6 +8,8 @@ import { RunRepository } from "./repositories/runRepo.js";
 import { StateMachineEngine } from "./engine/stateMachine.js";
 import { EngineMetrics } from "./engine/metrics.js";
 import { WorkflowExecutor } from "./engine/executor.js";
+import { SafeJsonScriptRunner } from "./engine/scriptRunner.js";
+import { SandboxedScriptRunner } from "./engine/sandbox/sandboxedScriptRunner.js";
 import { WorkflowWorker } from "./engine/worker.js";
 import { SseRunStreamHub } from "./engine/sseHub.js";
 import { ChangeStreamManager } from "./engine/changeStreamManager.js";
@@ -25,6 +27,14 @@ async function main() {
   const runRepo = new RunRepository(db.strategies, stateMachine, metrics);
   const sseHub = new SseRunStreamHub();
 
+  const scriptRunner = config.SANDBOX_ENABLED
+    ? new SandboxedScriptRunner({
+        timeoutMs: config.SANDBOX_TIMEOUT_MS,
+        maxOldGenerationSizeMb: config.SANDBOX_MAX_HEAP_MB,
+        maxOutputBytes: config.SANDBOX_MAX_OUTPUT_BYTES,
+      })
+    : new SafeJsonScriptRunner();
+
   const executor = new WorkflowExecutor({
     config,
     logger,
@@ -33,6 +43,7 @@ async function main() {
     auditRepo,
     stateMachine,
     metrics,
+    scriptRunner,
   });
 
   const worker = new WorkflowWorker({

@@ -70,6 +70,14 @@ const envSchema = z.object({
     .string()
     .min(8)
     .default("flowcraft-demo-admin-token-change-me"),
+  // Week 3 Task 1: Isolated Worker Thread transform sandbox
+  SANDBOX_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  SANDBOX_TIMEOUT_MS: z.coerce.number().int().min(25).max(5_000).default(250),
+  SANDBOX_MAX_HEAP_MB: z.coerce.number().int().min(8).max(128).default(32),
+  SANDBOX_MAX_OUTPUT_BYTES: z.coerce.number().int().min(256).max(1_048_576).default(65_536),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

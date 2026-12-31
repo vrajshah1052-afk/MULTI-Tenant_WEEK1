@@ -19,6 +19,8 @@ import { StateMachineEngine } from "./engine/stateMachine.js";
 import { EngineMetrics } from "./engine/metrics.js";
 import { SseRunStreamHub } from "./engine/sseHub.js";
 import { WorkflowExecutor } from "./engine/executor.js";
+import { SafeJsonScriptRunner } from "./engine/scriptRunner.js";
+import { SandboxedScriptRunner } from "./engine/sandbox/sandboxedScriptRunner.js";
 import { WorkflowWorker } from "./engine/worker.js";
 import { ChangeStreamManager } from "./engine/changeStreamManager.js";
 import { createHealthRouter } from "./routes/health.js";
@@ -30,6 +32,7 @@ import { createEventsRouter } from "./routes/events.js";
 import { createMetricsRouter } from "./routes/metrics.js";
 import { createChaosRouter } from "./routes/chaos.js";
 import { createShowcaseRouter } from "./routes/showcase.js";
+import { createSandboxRouter } from "./routes/sandbox.js";
 import { createPlaygroundRouter } from "./routes/playground.js";
 import { createAuditRouter } from "./routes/audit.js";
 import { createDashboardRouter } from "./routes/dashboard.js";
@@ -74,6 +77,14 @@ export function createApp(deps: {
 
   let streamsActive = false;
 
+  const scriptRunner = config.SANDBOX_ENABLED
+    ? new SandboxedScriptRunner({
+        timeoutMs: config.SANDBOX_TIMEOUT_MS,
+        maxOldGenerationSizeMb: config.SANDBOX_MAX_HEAP_MB,
+        maxOutputBytes: config.SANDBOX_MAX_OUTPUT_BYTES,
+      })
+    : new SafeJsonScriptRunner();
+
   const executor = new WorkflowExecutor({
     config,
     logger,
@@ -82,6 +93,7 @@ export function createApp(deps: {
     auditRepo,
     stateMachine,
     metrics,
+    scriptRunner,
     onEventPublished: (tenantId, runId, ev) => {
       // Publish directly for instant updates even when change streams are disabled
       if (!streamsActive) {
@@ -228,6 +240,20 @@ export function createApp(deps: {
       auditRepo,
       changeStreamManager,
       changeStreamsActive: () => streamsActive,
+    })
+  );
+  api.use(
+    "/sandbox",
+    tenantContext,
+    tenantRateLimit,
+    createSandboxRouter({
+      scriptRunner,
+      auditRepo,
+      limits: {
+        timeoutMs: config.SANDBOX_TIMEOUT_MS,
+        maxHeapMb: config.SANDBOX_MAX_HEAP_MB,
+        maxOutputBytes: config.SANDBOX_MAX_OUTPUT_BYTES,
+      },
     })
   );
   api.use("/audit-logs", tenantContext, tenantRateLimit, createAuditRouter(auditRepo));

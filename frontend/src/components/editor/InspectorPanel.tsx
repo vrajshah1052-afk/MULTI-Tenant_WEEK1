@@ -14,6 +14,7 @@ import {
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { TransformSandboxConsole } from "./TransformSandboxConsole";
 
 export function InspectorPanel({
   node,
@@ -184,7 +185,8 @@ export function InspectorPanel({
                 onChange={(e) => updateCfg({ language: e.target.value })}
               >
                 <option value="jsonata">JSONata</option>
-                <option value="javascript">JavaScript</option>
+                <option value="json-logic">JSON Logic</option>
+                <option value="javascript">JavaScript (Worker Sandbox)</option>
               </Select>
             </div>
             <div className="space-y-1">
@@ -192,6 +194,11 @@ export function InspectorPanel({
               <Textarea
                 value={String(cfg.expression ?? "")}
                 onChange={(e) => updateCfg({ expression: e.target.value })}
+                placeholder={
+                  String(cfg.language) === "javascript"
+                    ? "return { total: input.amount * 1.18 };"
+                    : '{"total":"{{input.amount}}"}'
+                }
                 className="font-mono text-xs"
               />
               {fieldErrors["config.expression"] && (
@@ -200,6 +207,14 @@ export function InspectorPanel({
                 </p>
               )}
             </div>
+            <TransformSandboxConsole
+              language={
+                (cfg.language === "javascript" || cfg.language === "json-logic"
+                  ? cfg.language
+                  : "jsonata")
+              }
+              expression={String(cfg.expression ?? "")}
+            />
           </>
         )}
 

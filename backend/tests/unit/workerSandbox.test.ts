@@ -90,6 +90,23 @@ describe("Week 3 Day 1: Worker Thread Sandbox", () => {
     });
   });
 
+  it("terminates heap-exhausting scripts cleanly without crashing host process", async () => {
+    const sandbox = new WorkerThreadSandbox({
+      timeoutMs: 1500,
+      maxOldGenerationSizeMb: 16,
+    });
+    await expect(
+      sandbox.execute(
+        "const chunks = []; while (true) { chunks.push('a'.repeat(1024 * 256)); }",
+        {}
+      )
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError &&
+        (err.code === "SANDBOX_MEMORY_LIMIT" || err.code === "SANDBOX_TIMEOUT")
+    );
+  });
+
   it("integrates behind Week 2 ScriptRunner contract", async () => {
     const runner = new SandboxedScriptRunner({ timeoutMs: 250 });
     const jsOut = await runner.run(

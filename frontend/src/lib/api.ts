@@ -488,6 +488,28 @@ export const api = {
       ),
   },
 
+  sandbox: {
+    info: () =>
+      request<{
+        engine: string;
+        limits: { timeoutMs: number; maxHeapMb: number; maxOutputBytes: number };
+        supportedLanguages: string[];
+      }>("/sandbox/info").then((r) => r.data),
+    execute: (body: {
+      language: "javascript" | "jsonata" | "json-logic";
+      expression: string;
+      context: { input: Record<string, unknown>; steps?: Record<string, unknown> };
+    }) =>
+      request<{
+        output: Record<string, unknown>;
+        durationMs: number;
+        engine: string;
+      }>("/sandbox/execute", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }).then((r) => r.data),
+  },
+
   playground: {
     ping: (apiKey?: string) =>
       request<{
