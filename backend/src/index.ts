@@ -2,6 +2,7 @@ import { loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
 import { connectDatabase } from "./db/connection.js";
 import { createApp } from "./app.js";
+import { RunWebSocketServer } from "./engine/wsStreamServer.js";
 
 async function main() {
   const config = loadConfig();
@@ -27,13 +28,26 @@ async function main() {
         demoMode: config.PLATFORM_DEMO_MODE,
         workerInProcess: config.WORKER_IN_PROCESS,
         replicaSet: db.supportsTransactions,
+        wsPath: "/ws/runs",
       },
       "Flowcraft API server listening"
     );
   });
 
+  const wsServer = new RunWebSocketServer({
+    server,
+    path: "/ws/runs",
+    config,
+    logger,
+    tenantRepo: bundle.tenantRepo,
+    apiKeyRepo: bundle.apiKeyRepo,
+    runRepo: bundle.runRepo,
+    streamGateway: bundle.sseHub,
+  });
+
   const shutdown = async (signal: string) => {
     logger.info({ signal }, "Graceful shutdown initiated");
+    await wsServer.close();
     server.close(async () => {
       await bundle.changeStreamManager.stop();
       await bundle.worker.stop();
