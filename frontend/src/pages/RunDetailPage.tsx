@@ -6,10 +6,14 @@ import {
   ArrowLeft,
   Ban,
   Copy,
+  Radio,
+  RefreshCw,
   RotateCcw,
 } from "lucide-react";
 import type { RunEventDTO, StepRunDTO } from "@flowcraft/shared";
-import { api, API_BASE_URL } from "@/lib/api";
+import { api } from "@/lib/api";
+import { mergeRunEvents } from "@/lib/wsTrace";
+import { useRunTraceStream } from "@/hooks/useRunTraceStream";
 import { useAppStore } from "@/stores/appStore";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +27,7 @@ export function RunDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const activeTenant = useAppStore((s) => s.activeTenant);
+  const activeApiKey = useAppStore((s) => s.activeApiKey);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null);
@@ -38,41 +43,37 @@ export function RunDetailPage() {
       if (st && ["COMPLETED", "FAILED", "COMPENSATED", "COMPENSATION_FAILED", "CANCELLED"].includes(st)) {
         return false;
       }
-      return 1500;
+      return 2000;
     },
   });
 
-  // Subscribe to SSE live events (falls back smoothly alongside React Query refresh)
   React.useEffect(() => {
     if (!id || !activeTenant) return;
-    if (data?.events) setLiveEvents(data.events);
+    if (data?.events) {
+      setLiveEvents((prev) => mergeRunEvents(prev, data.events));
+    }
   }, [id, activeTenant, data?.events]);
 
-  React.useEffect(() => {
-    if (!id || !activeTenant) return;
-    // Note: native EventSource sends same-origin/CORS requests without custom headers;
-    // keep polling active and attach SSE when API runs same-origin or supports cookie/query
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource(`${API_BASE_URL}/runs/${id}/stream`);
-      es.addEventListener("run_event", (ev) => {
-        try {
-          const parsed = JSON.parse((ev as MessageEvent).data) as RunEventDTO;
-          setLiveEvents((prev) =>
-            prev.some((p) => p.seq === parsed.seq) ? prev : [...prev, parsed].sort((a, b) => a.seq - b.seq)
-          );
-          void refetch();
-        } catch {
-          // ignore malformed SSE chunk
-        }
-      });
-    } catch {
-      es = null;
-    }
-    return () => {
-      es?.close();
-    };
-  }, [id, activeTenant, refetch]);
+  const handleTraceEvent = React.useCallback(
+    (ev: RunEventDTO) => {
+      setLiveEvents((prev) => mergeRunEvents(prev, ev));
+      void refetch();
+    },
+    [refetch]
+  );
+
+  const maxLoadedSeq = React.useMemo(
+    () => liveEvents.reduce((max, e) => (e.seq > max ? e.seq : max), 0),
+    [liveEvents]
+  );
+
+  const { mode: traceMode, reconnect: reconnectTrace } = useRunTraceStream({
+    runId: id,
+    tenantId: activeTenant?.id ?? null,
+    apiKey: activeApiKey || null,
+    afterSeq: maxLoadedSeq,
+    onEvent: handleTraceEvent,
+  });
 
   React.useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -154,6 +155,38 @@ export function RunDetailPage() {
               <Badge variant="outline" className="font-mono text-[10px]">
                 v{run.versionNumber} · {run.graphHash.slice(0, 8)}
               </Badge>
+              <Badge
+                variant={
+                  traceMode === "ws-connected"
+                    ? "success"
+                    : traceMode === "reconnecting"
+                      ? "warning"
+                      : traceMode === "sse-fallback"
+                        ? "info"
+                        : "outline"
+                }
+                className="gap-1 font-mono text-[10px]"
+              >
+                <Radio className={cn("h-3 w-3", traceMode === "ws-connected" && "motion-safe:animate-pulse")} />
+                {traceMode === "ws-connected"
+                  ? "WS Live"
+                  : traceMode === "reconnecting"
+                    ? "Reconnecting…"
+                    : traceMode === "sse-fallback"
+                      ? "SSE Fallback"
+                      : "Offline"}
+              </Badge>
+              {traceMode !== "ws-connected" && (
+                <button
+                  type="button"
+                  onClick={reconnectTrace}
+                  className="inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                  title="Reconnect WebSocket trace stream"
+                >
+                  <RefreshCw className="h-2.5 w-2.5" />
+                  Retry WS
+                </button>
+              )}
             </div>
             <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
               {run.id} · trigger: {run.trigger.type} · created {formatRelativeTime(run.createdAt)}
